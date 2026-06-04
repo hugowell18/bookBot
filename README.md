@@ -39,12 +39,12 @@ docker compose up -d
 http://localhost:8080
 ```
 
-如果要换端口，例如 `6666`，编辑 `.env`：
+如果要换端口，例如 `8088`，编辑 `.env`：
 
 ```text
-EA_HTTP_PORT=6666
-EA_PUBLIC_BASE_URL=http://你的VPS公网IP:6666
-EA_BASE_URL=http://localhost:6666/index.php
+EA_HTTP_PORT=8088
+EA_PUBLIC_BASE_URL=http://你的VPS公网IP:8088
+EA_BASE_URL=http://localhost:8088/index.php
 ```
 
 然后重启：
@@ -52,6 +52,8 @@ EA_BASE_URL=http://localhost:6666/index.php
 ```powershell
 docker compose up -d
 ```
+
+不要使用 `6666` 这类浏览器封禁端口；即使服务启动成功，Chrome/Edge 也可能直接报 `ERR_UNSAFE_PORT`。
 
 完成 Easy!Appointments 初始化后，在后台创建：
 
