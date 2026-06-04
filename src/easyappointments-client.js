@@ -1,5 +1,6 @@
 import {
   addMinutesToEasyDateTime,
+  addMinutesToEasyDateTimeValue,
   normalizeAvailabilityTimes,
   toEasyDateTime,
 } from "./datetime.js";
@@ -40,6 +41,26 @@ export class EasyAppointmentsClient {
     });
     const data = await this.request(`/api/v1/availabilities?${search}`);
     return normalizeAvailabilityTimes(data);
+  }
+
+  async getAppointmentsForProviderDate({ providerId, date }) {
+    const search = new URLSearchParams({
+      q: date,
+      length: "1000",
+    });
+    const data = await this.request(`/api/v1/appointments?${search}`);
+
+    return normalizeCollection(data).filter((appointment) => {
+      const status = String(appointment.status || "").toLowerCase();
+      if (["cancelled", "canceled", "deleted"].includes(status)) {
+        return false;
+      }
+
+      return (
+        String(appointment.providerId) === String(providerId) &&
+        String(appointment.start || "").startsWith(date)
+      );
+    });
   }
 
   async findOrCreateCustomer(from, { timezone, emailDomain }) {
@@ -89,6 +110,22 @@ export class EasyAppointmentsClient {
         customerId: Number(customerId),
         providerId: Number(providerId),
         serviceId: Number(service.id),
+      },
+    });
+  }
+
+  async createBufferUnavailability({ providerId, appointmentEnd, bufferMinutes }) {
+    if (!bufferMinutes) {
+      return null;
+    }
+
+    return this.request("/api/v1/unavailabilities", {
+      method: "POST",
+      body: {
+        start: appointmentEnd,
+        end: addMinutesToEasyDateTimeValue(appointmentEnd, bufferMinutes),
+        notes: `Automatic booking buffer (${bufferMinutes} minutes)`,
+        providerId: Number(providerId),
       },
     });
   }

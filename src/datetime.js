@@ -85,6 +85,53 @@ export function addMinutesToEasyDateTime(dateIso, time, minutes) {
   )}:00`;
 }
 
+export function addMinutesToEasyDateTimeValue(value, minutes) {
+  const date = parseEasyDateTime(value);
+  date.setUTCMinutes(date.getUTCMinutes() + minutes);
+  return `${formatDateIso(date)} ${pad2(date.getUTCHours())}:${pad2(
+    date.getUTCMinutes(),
+  )}:00`;
+}
+
+export function parseEasyDateTime(value) {
+  const match = String(value).match(
+    /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/,
+  );
+  if (!match) {
+    throw new Error(`Invalid Easy!Appointments datetime: ${value}`);
+  }
+
+  const [, year, month, day, hour, minute, second = "0"] = match;
+  return new Date(
+    Date.UTC(
+      Number(year),
+      Number(month) - 1,
+      Number(day),
+      Number(hour),
+      Number(minute),
+      Number(second),
+    ),
+  );
+}
+
+export function bufferedRangesOverlap({
+  candidateStart,
+  candidateEnd,
+  candidateBufferAfterMinutes,
+  existingStart,
+  existingEnd,
+  existingBufferAfterMinutes,
+}) {
+  const candidateStartMs = parseEasyDateTime(candidateStart).getTime();
+  const candidateEndMs =
+    parseEasyDateTime(candidateEnd).getTime() + candidateBufferAfterMinutes * 60_000;
+  const existingStartMs = parseEasyDateTime(existingStart).getTime();
+  const existingEndMs =
+    parseEasyDateTime(existingEnd).getTime() + existingBufferAfterMinutes * 60_000;
+
+  return candidateStartMs < existingEndMs && candidateEndMs > existingStartMs;
+}
+
 export function formatSlotRange(dateIso, time, durationMinutes) {
   const start = normalizeTime(time);
   const end = addMinutesToEasyDateTime(dateIso, start, durationMinutes).slice(11, 16);

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   addDays,
   addMinutesToEasyDateTime,
+  bufferedRangesOverlap,
   compactDate,
   expandCompactDate,
   formatSlotRange,
@@ -32,4 +33,30 @@ test("normalizes availability payload", () => {
     "13:00",
     "14:05",
   ]);
+});
+
+test("detects cross-service buffer overlaps", () => {
+  assert.equal(
+    bufferedRangesOverlap({
+      candidateStart: "2026-06-04 10:40:00",
+      candidateEnd: "2026-06-04 11:20:00",
+      candidateBufferAfterMinutes: 15,
+      existingStart: "2026-06-04 10:00:00",
+      existingEnd: "2026-06-04 10:40:00",
+      existingBufferAfterMinutes: 15,
+    }),
+    true,
+  );
+
+  assert.equal(
+    bufferedRangesOverlap({
+      candidateStart: "2026-06-04 10:55:00",
+      candidateEnd: "2026-06-04 11:35:00",
+      candidateBufferAfterMinutes: 15,
+      existingStart: "2026-06-04 10:00:00",
+      existingEnd: "2026-06-04 10:40:00",
+      existingBufferAfterMinutes: 15,
+    }),
+    false,
+  );
 });

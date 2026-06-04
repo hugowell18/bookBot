@@ -1,5 +1,7 @@
 import {
   addDays,
+  addMinutesToEasyDateTime,
+  bufferedRangesOverlap,
   compactDate,
   compactTime,
   expandCompactDate,
@@ -7,6 +9,7 @@ import {
   formatDateForButton,
   formatSlotRange,
   getTodayInTimezone,
+  toEasyDateTime,
 } from "./datetime.js";
 import { filterProvidersForService } from "./easyappointments-client.js";
 import { inlineKeyboard } from "./telegram-client.js";
@@ -180,8 +183,14 @@ export class BookingFlow {
       providerId,
       date,
     });
+    const filteredTimes = await this.filterTimesByBuffers({
+      times,
+      service,
+      providerId,
+      date,
+    });
 
-    if (!times.length) {
+    if (!filteredTimes.length) {
       await this.respond(
         editTarget,
         `服务：${escapeHtml(service.name)}\n日期：${formatDateForButton(date)}\n\n这一天暂时没有可预约时间。`,
@@ -193,7 +202,7 @@ export class BookingFlow {
       return;
     }
 
-    const shownTimes = times.slice(0, this.config.maxSlotsPerDay);
+    const shownTimes = filteredTimes.slice(0, this.config.maxSlotsPerDay);
     const rows = chunk(
       shownTimes.map((time) => ({
         text: formatSlotRange(date, time, service.duration),
@@ -202,10 +211,10 @@ export class BookingFlow {
       2,
     );
 
-    if (times.length > shownTimes.length) {
+    if (filteredTimes.length > shownTimes.length) {
       rows.push([
         {
-          text: `还有 ${times.length - shownTimes.length} 个时间，换天查看`,
+          text: `还有 ${filteredTimes.length - shownTimes.length} 个时间，换天查看`,
           callback_data: `prov:${service.id}:${provider.id}`,
         },
       ]);
@@ -226,6 +235,7 @@ export class BookingFlow {
     const time = expandCompactTime(compactHour);
     const service = await this.loadService(serviceId);
     const provider = await this.loadProvider(providerId);
+    const bufferAfterMinutes = this.bufferAfterForService(service.id);
 
     await this.respond(
       editTarget,
@@ -236,7 +246,10 @@ export class BookingFlow {
         `服务者：${escapeHtml(provider.name)}`,
         `日期：${formatDateForButton(date)}`,
         `时间：${formatSlotRange(date, time, service.duration)}`,
-      ].join("\n"),
+        bufferAfterMinutes ? `预约后预留：${bufferAfterMinutes} 分钟` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
       [
         [
           {
@@ -261,8 +274,14 @@ export class BookingFlow {
       providerId,
       date,
     });
+    const filteredFreshTimes = await this.filterTimesByBuffers({
+      times: freshTimes,
+      service,
+      providerId,
+      date,
+    });
 
-    if (!freshTimes.includes(time)) {
+    if (!filteredFreshTimes.includes(time)) {
       await this.respond(
         editTarget,
         "这个时间刚刚被占用了，请重新选择一个可用时间。",
@@ -295,6 +314,19 @@ export class BookingFlow {
       time,
       notes,
     });
+    const bufferAfterMinutes = this.bufferAfterForService(service.id);
+    if (bufferAfterMinutes) {
+      const appointmentEnd = addMinutesToEasyDateTime(date, time, service.duration);
+      await this.easyAppointments
+        .createBufferUnavailability({
+          providerId,
+          appointmentEnd,
+          bufferMinutes: bufferAfterMinutes,
+        })
+        .catch((error) => {
+          console.error("Failed to create buffer unavailability:", error);
+        });
+    }
 
     const message = [
       "预约成功。",
@@ -303,7 +335,10 @@ export class BookingFlow {
       `服务者：${escapeHtml(provider.name)}`,
       `日期：${formatDateForButton(date)}`,
       `时间：${formatSlotRange(date, time, service.duration)}`,
-    ].join("\n");
+      bufferAfterMinutes ? `已预留缓冲：${bufferAfterMinutes} 分钟` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
 
     await this.respond(editTarget, message, [
       [{ text: "再次预约", callback_data: "menu:services" }],
@@ -333,8 +368,13 @@ export class BookingFlow {
       `服务者：${escapeHtml(provider.name)}`,
       `日期：${formatDateForButton(date)}`,
       `时间：${formatSlotRange(date, time, service.duration)}`,
+      this.bufferAfterForService(service.id)
+        ? `缓冲：${this.bufferAfterForService(service.id)} 分钟`
+        : "",
       `预约ID：${escapeHtml(String(appointment?.id || "未知"))}`,
-    ].join("\n");
+    ]
+      .filter(Boolean)
+      .join("\n");
 
     for (const chatId of this.config.adminChatIds) {
       await this.telegram.sendMessage(chatId, text).catch((error) => {
@@ -351,6 +391,44 @@ export class BookingFlow {
       service,
       providers: filterProvidersForService(providers, serviceId, pinnedProviderId),
     };
+  }
+
+  async filterTimesByBuffers({ times, service, providerId, date }) {
+    const candidateBufferAfterMinutes = this.bufferAfterForService(service.id);
+    if (!candidateBufferAfterMinutes && !this.config.serviceBufferAfterMinutes.size) {
+      return times;
+    }
+
+    const appointments = await this.easyAppointments.getAppointmentsForProviderDate({
+      providerId,
+      date,
+    });
+    if (!appointments.length) {
+      return times;
+    }
+
+    return times.filter((time) => {
+      const candidateStart = toEasyDateTime(date, time);
+      const candidateEnd = addMinutesToEasyDateTime(date, time, service.duration);
+
+      return !appointments.some((appointment) =>
+        bufferedRangesOverlap({
+          candidateStart,
+          candidateEnd,
+          candidateBufferAfterMinutes,
+          existingStart: appointment.start,
+          existingEnd: appointment.end,
+          existingBufferAfterMinutes: this.bufferAfterForService(appointment.serviceId),
+        }),
+      );
+    });
+  }
+
+  bufferAfterForService(serviceId) {
+    return (
+      this.config.serviceBufferAfterMinutes.get(String(serviceId)) ??
+      this.config.bookingBufferAfterMinutes
+    );
   }
 
   async loadService(serviceId) {

@@ -61,6 +61,13 @@ export function loadConfig() {
       40,
     ),
     customerEmailDomain: process.env.CUSTOMER_EMAIL_DOMAIN || "telegram.local",
+    bookingBufferAfterMinutes: parseNonNegativeInt(
+      process.env.BOOKING_BUFFER_AFTER_MINUTES,
+      0,
+    ),
+    serviceBufferAfterMinutes: parseServiceMinutesMap(
+      process.env.SERVICE_BUFFER_AFTER_MINUTES,
+    ),
     serviceProviderMap: parseServiceProviderMap(process.env.SERVICE_PROVIDER_MAP),
     port: parsePositiveInt(process.env.PORT, 3000),
     webhookUrl: process.env.WEBHOOK_URL || "",
@@ -84,12 +91,29 @@ function parsePositiveInt(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function parseNonNegativeInt(value, fallback) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
 function parseServiceProviderMap(value) {
   const map = new Map();
   for (const item of parseCsv(value)) {
     const [serviceId, providerId] = item.split(":").map((part) => part.trim());
     if (serviceId && providerId) {
       map.set(String(serviceId), String(providerId));
+    }
+  }
+  return map;
+}
+
+function parseServiceMinutesMap(value) {
+  const map = new Map();
+  for (const item of parseCsv(value)) {
+    const [serviceId, minutesValue] = item.split(":").map((part) => part.trim());
+    const minutes = Number.parseInt(minutesValue, 10);
+    if (serviceId && Number.isFinite(minutes) && minutes >= 0) {
+      map.set(String(serviceId), minutes);
     }
   }
   return map;

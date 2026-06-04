@@ -62,6 +62,30 @@ docker compose up -d
 - Working Plan：每个 provider 的可预约时间
 - Admin API 凭据：使用管理员账号密码，或在设置里配置 API Bearer Token
 
+## 跨服务预约间隔
+
+如果同一个服务者的任意两个预约之间都要留缓冲，在 `.env` 设置：
+
+```text
+BOOKING_BUFFER_AFTER_MINUTES=15
+```
+
+这表示所有服务预约成功后，bot 会额外预留 15 分钟，后续 A 服务、B 服务都会避开这段时间。
+
+也可以按服务 ID 覆盖：
+
+```text
+SERVICE_BUFFER_AFTER_MINUTES=1:10,2:30
+```
+
+服务 ID 可以用下面命令查看：
+
+```powershell
+npm run check:ea
+```
+
+这个缓冲由 bot 在展示时间前二次过滤，并在预约成功后通过 Easy!Appointments 的 `unavailabilities` API 写入后台。
+
 Easy!Appointments 的 REST API 支持 Basic Auth，也支持设置 API key 后用 Bearer Token；可用时间接口是：
 
 ```text
