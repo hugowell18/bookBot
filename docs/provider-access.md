@@ -2,7 +2,7 @@
 
 ## Customer Booking Links
 
-Global `/start` is for admins. Customers should use provider-scoped links:
+Plain `/start` is not a customer booking entry. Customers should use provider-scoped links:
 
 ```text
 https://t.me/your_bot_username?start=p_PROVIDER_ID
@@ -22,7 +22,7 @@ Find provider IDs:
 npm run check:ea
 ```
 
-## Admin-Only Global Start
+## Admin Dashboard
 
 Get your Telegram user ID by sending this to the bot in a private chat:
 
@@ -42,7 +42,23 @@ Multiple admins:
 ADMIN_USER_IDS=123456789,987654321
 ```
 
-After this, plain `/start` only works for these admins. Other users must enter through provider-scoped links such as `?start=p_1`.
+Admins use:
+
+```text
+/admin
+```
+
+The admin dashboard shows:
+
+```text
+今日整体预约
+明日整体预约
+未来7天整体预约
+Provider 专属预约链接
+全部服务预约测试
+```
+
+Plain `/start` only tells admins to use `/admin`. Other users must enter through provider-scoped links such as `?start=p_1`.
 
 ## Provider Appointment Dashboard In Telegram
 

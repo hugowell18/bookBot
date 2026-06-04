@@ -140,10 +140,26 @@ npm start
 打开 Telegram，给你的 bot 发：
 
 ```text
-/start
+/admin
 ```
 
-客户会看到按钮：
+管理员会看到按钮：
+
+```text
+今日整体预约
+明日整体预约
+未来7天整体预约
+Provider 专属预约链接
+全部服务预约测试
+```
+
+客户不要直接发 `/start`，而是使用 provider 专属链接：
+
+```text
+https://t.me/你的bot用户名?start=p_1
+```
+
+客户会看到对应 provider 的服务按钮：
 
 ```text
 请选择服务
@@ -196,6 +212,9 @@ WEBHOOK_SECRET=一串随机密钥
 ## 注意
 
 - 客户不会使用 `/open`、`/close` 这类命令。
+- 客户使用 provider 专属链接，例如 `https://t.me/your_bot?start=p_1`。
+- Provider 使用 `/mine` 查看自己的预约。
+- Admin 使用 `/admin` 查看整体预约和 provider 专属链接。
 - 服务、服务者、可用时间在 Easy!Appointments 后台维护。
 - bot 每次展示时间前都会从 Easy!Appointments 查询最新可用时间，所以临时插入预约后，按钮会自动按后台可用性刷新。
 - 第一版先不做客户标签和知识库。预约跑稳后，再加客户画像、星级、RAG 问答会更清楚。

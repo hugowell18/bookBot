@@ -46,6 +46,7 @@ export function loadConfig() {
   return {
     botMode: process.env.BOT_MODE || "polling",
     telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
+    botUsername: normalizeBotUsername(process.env.BOT_USERNAME),
     easyAppointments: {
       baseUrl: trimTrailingSlash(process.env.EA_BASE_URL),
       username: process.env.EA_USERNAME || "",
@@ -79,6 +80,10 @@ export function loadConfig() {
 
 function trimTrailingSlash(value) {
   return String(value || "").replace(/\/+$/, "");
+}
+
+function normalizeBotUsername(value) {
+  return String(value || "").trim().replace(/^@/, "");
 }
 
 function parseCsv(value) {

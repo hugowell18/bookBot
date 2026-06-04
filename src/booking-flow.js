@@ -19,6 +19,7 @@ export class BookingFlow {
     this.telegram = telegram;
     this.easyAppointments = easyAppointments;
     this.config = config;
+    this.botUsername = null;
   }
 
   async handleUpdate(update) {
@@ -49,6 +50,11 @@ export class BookingFlow {
       return;
     }
 
+    if (text.startsWith("/admin")) {
+      await this.showAdminDashboard(message);
+      return;
+    }
+
     const startPayload = parseStartPayload(text);
     if (startPayload?.type === "provider") {
       await this.showProviderServices(chatId, startPayload.providerId);
@@ -57,13 +63,21 @@ export class BookingFlow {
 
     if (text.startsWith("/start")) {
       if (this.isAdminUser(message.from)) {
-        await this.showServices(chatId);
+        await this.telegram.sendMessage(
+          chatId,
+          "你是管理员，请使用 /admin 查看整体预约和 provider 专属入口。",
+          inlineKeyboard([[{ text: "打开管理面板", callback_data: "admin:home" }]]),
+        );
         return;
       }
 
       const provider = await this.providerForTelegramUser(message.from);
       if (provider) {
-        await this.showProviderDashboard(message);
+        await this.telegram.sendMessage(
+          chatId,
+          "你已绑定服务者身份，请使用 /mine 查看自己的预约总览。",
+          inlineKeyboard([[{ text: "我的预约", callback_data: "mine:home" }]]),
+        );
         return;
       }
 
@@ -76,7 +90,7 @@ export class BookingFlow {
 
     const provider = await this.providerForTelegramUser(message.from);
     if (provider) {
-      await this.showProviderDashboard(message);
+      await this.telegram.sendMessage(chatId, "服务者请发送 /mine 查看自己的预约总览。");
       return;
     }
 
@@ -92,6 +106,31 @@ export class BookingFlow {
     try {
       await this.telegram.answerCallbackQuery(query.id);
 
+      if (data === "admin:home") {
+        await this.showAdminDashboard(query, editTarget);
+        return;
+      }
+
+      if (data.startsWith("admin:appointments:")) {
+        await this.showAdminAppointments(query, editTarget, data.split(":")[2]);
+        return;
+      }
+
+      if (data === "admin:links") {
+        await this.showAdminProviderLinks(query, editTarget);
+        return;
+      }
+
+      if (data === "admin:book") {
+        if (!this.isAdminUser(query.from)) {
+          await this.respond(editTarget, "只有管理员可以使用全部服务预约测试入口。");
+          return;
+        }
+
+        await this.showServices(chatId, editTarget);
+        return;
+      }
+
       if (data === "menu:services") {
         if (!this.isAdminUser(query.from)) {
           await this.respond(editTarget, "只有管理员可以查看全部服务。请使用服务者专属预约链接。");
@@ -99,6 +138,11 @@ export class BookingFlow {
         }
 
         await this.showServices(chatId, editTarget);
+        return;
+      }
+
+      if (data === "mine:home") {
+        await this.showProviderDashboard(query, editTarget);
         return;
       }
 
@@ -158,13 +202,13 @@ export class BookingFlow {
       }
 
       await this.respond(editTarget, "这个按钮已经失效，请重新开始。", [
-        [{ text: "重新选择服务", callback_data: "menu:services" }],
+        [{ text: "管理面板", callback_data: "admin:home" }],
       ]);
     } catch (error) {
       console.error(error);
       await this.telegram.answerCallbackQuery(query.id, "处理失败，请稍后重试。").catch(() => {});
       await this.respond(editTarget, "刚才处理失败了，请稍后再试，或联系人工协助。", [
-        [{ text: "重新开始", callback_data: "menu:services" }],
+        [{ text: "重新开始", callback_data: "admin:home" }],
       ]);
     }
   }
@@ -198,7 +242,6 @@ export class BookingFlow {
       await this.respond(
         editTarget || { chatId },
         `${escapeHtml(provider.name)} 还没有绑定可预约服务。请先在 Easy!Appointments 后台给这个 provider 绑定服务。`,
-        [[{ text: "查看全部服务", callback_data: "menu:services" }]],
       );
       return;
     }
@@ -206,13 +249,123 @@ export class BookingFlow {
     const rows = services.map((service) => [
       { text: service.name, callback_data: `psvc:${provider.id}:${service.id}` },
     ]);
-    rows.push([{ text: "查看全部服务", callback_data: "menu:services" }]);
 
     await this.respond(
       editTarget || { chatId },
       `请选择 ${escapeHtml(provider.name)} 的服务：`,
       rows,
     );
+  }
+
+  async showAdminDashboard(messageOrQuery, editTarget = null) {
+    const from = messageOrQuery.from;
+    const chat = messageOrQuery.chat || messageOrQuery.message?.chat;
+
+    if (!this.isAdminUser(from)) {
+      await this.telegram.sendMessage(chat.id, "只有管理员可以使用 /admin。");
+      return;
+    }
+
+    if (chat?.type && chat.type !== "private") {
+      await this.telegram.sendMessage(chat.id, "整体预约涉及客户信息，请私聊我发送 /admin 查看。");
+      return;
+    }
+
+    await this.respond(
+      editTarget || { chatId: chat.id },
+      "管理面板",
+      [
+        [{ text: "今日整体预约", callback_data: "admin:appointments:today" }],
+        [{ text: "明日整体预约", callback_data: "admin:appointments:tomorrow" }],
+        [{ text: "未来7天整体预约", callback_data: "admin:appointments:week" }],
+        [{ text: "Provider 专属预约链接", callback_data: "admin:links" }],
+        [{ text: "全部服务预约测试", callback_data: "admin:book" }],
+      ],
+    );
+  }
+
+  async showAdminAppointments(query, editTarget, range) {
+    if (!this.isAdminUser(query.from)) {
+      await this.respond(editTarget, "只有管理员可以查看整体预约。");
+      return;
+    }
+
+    const today = getTodayInTimezone(this.config.timezone);
+    const dates =
+      range === "week"
+        ? Array.from({ length: 7 }, (_, index) => addDays(today, index))
+        : [range === "tomorrow" ? addDays(today, 1) : today];
+
+    const [services, providers] = await Promise.all([
+      this.easyAppointments.getServices(),
+      this.easyAppointments.getProviders(),
+    ]);
+    const serviceNames = new Map(services.map((service) => [String(service.id), service.name]));
+
+    const lines = ["整体预约总览", ""];
+    for (const date of dates) {
+      lines.push(`${formatDateForButton(date)}：`);
+      const dateAppointments = [];
+
+      for (const provider of providers) {
+        const appointments = await this.easyAppointments.getAppointmentsForProviderDate({
+          providerId: provider.id,
+          date,
+        });
+        for (const appointment of appointments) {
+          dateAppointments.push({ appointment, provider });
+        }
+      }
+
+      dateAppointments.sort((left, right) =>
+        String(left.appointment.start).localeCompare(String(right.appointment.start)),
+      );
+
+      if (!dateAppointments.length) {
+        lines.push("暂无预约");
+      } else {
+        for (const { appointment, provider } of dateAppointments) {
+          const serviceName =
+            serviceNames.get(String(appointment.serviceId)) || `服务 #${appointment.serviceId}`;
+          lines.push(formatAdminAppointmentLine(appointment, provider, serviceName));
+        }
+      }
+
+      lines.push("");
+    }
+
+    await this.respond(editTarget, lines.join("\n").trim(), [
+      [{ text: "今天", callback_data: "admin:appointments:today" }],
+      [{ text: "明天", callback_data: "admin:appointments:tomorrow" }],
+      [{ text: "未来7天", callback_data: "admin:appointments:week" }],
+      [{ text: "返回管理面板", callback_data: "admin:home" }],
+    ]);
+  }
+
+  async showAdminProviderLinks(query, editTarget) {
+    if (!this.isAdminUser(query.from)) {
+      await this.respond(editTarget, "只有管理员可以查看 provider 专属预约链接。");
+      return;
+    }
+
+    const providers = await this.easyAppointments.getProviders();
+    const username = await this.getBotUsername();
+
+    const lines = ["Provider 专属预约链接", ""];
+    if (!providers.length) {
+      lines.push("后台还没有配置 provider。");
+    } else {
+      for (const provider of providers) {
+        const url = `https://t.me/${username}?start=p_${provider.id}`;
+        lines.push(`${escapeHtml(provider.name)}：`);
+        lines.push(`<code>${url}</code>`);
+        lines.push("");
+      }
+    }
+
+    await this.respond(editTarget, lines.join("\n").trim(), [
+      [{ text: "返回管理面板", callback_data: "admin:home" }],
+    ]);
   }
 
   async showProviderDashboard(messageOrQuery, editTarget = null) {
@@ -714,11 +867,24 @@ export class BookingFlow {
   }
 
   isAdminUser(from) {
-    if (!this.config.adminUserIds.size) {
-      return true;
+    return this.config.adminUserIds.has(String(from.id));
+  }
+
+  async getBotUsername() {
+    if (this.config.botUsername) {
+      return this.config.botUsername;
     }
 
-    return this.config.adminUserIds.has(String(from.id));
+    if (!this.botUsername) {
+      const me = await this.telegram.getMe();
+      this.botUsername = me.username;
+    }
+
+    if (!this.botUsername) {
+      throw new Error("Telegram bot username is unavailable. Set BOT_USERNAME in .env.");
+    }
+
+    return this.botUsername;
   }
 
   async providerForTelegramUser(from) {
@@ -849,6 +1015,19 @@ function formatAppointmentLine(appointment, serviceName) {
   return `- ${start}-${end} ${escapeHtml(serviceName)} / ${escapeHtml(customer)} / #${escapeHtml(
     appointment.id || "",
   )}`;
+}
+
+function formatAdminAppointmentLine(appointment, provider, serviceName) {
+  const start = String(appointment.start || "").slice(11, 16) || "--:--";
+  const end = String(appointment.end || "").slice(11, 16) || "--:--";
+  const customer =
+    appointment.customerName ||
+    [appointment.customer?.firstName, appointment.customer?.lastName].filter(Boolean).join(" ") ||
+    (appointment.customerId ? `客户 #${appointment.customerId}` : "客户信息未返回");
+
+  return `- ${start}-${end} ${escapeHtml(provider.name)} / ${escapeHtml(
+    serviceName,
+  )} / ${escapeHtml(customer)} / #${escapeHtml(appointment.id || "")}`;
 }
 
 function escapeHtml(value) {

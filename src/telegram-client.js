@@ -32,6 +32,10 @@ export class TelegramClient {
     });
   }
 
+  async getMe() {
+    return this.call("getMe", {});
+  }
+
   async getUpdates({ offset, timeout = 30 }) {
     return this.call("getUpdates", {
       offset,
