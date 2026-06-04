@@ -6,7 +6,9 @@ import {
   bufferedRangesOverlap,
   compactDate,
   expandCompactDate,
+  formatSlotRangeWithDayHint,
   formatSlotRange,
+  minutesBetweenTimes,
   normalizeAvailabilityTimes,
 } from "../src/datetime.js";
 
@@ -25,6 +27,14 @@ test("adds minutes to local Easy!Appointments datetime strings", () => {
 
 test("formats appointment slot range", () => {
   assert.equal(formatSlotRange("2026-06-04", "16:20", 40), "16:20-17:00");
+});
+
+test("formats overnight fixed slot range", () => {
+  assert.equal(minutesBetweenTimes("23:00", "08:00"), 540);
+  assert.equal(
+    formatSlotRangeWithDayHint("2026-06-04", "23:00", 540),
+    "23:00-次日08:00",
+  );
 });
 
 test("normalizes availability payload", () => {

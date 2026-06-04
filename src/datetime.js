@@ -51,6 +51,15 @@ export function normalizeTime(value) {
   return `${pad2(match[1])}:${match[2]}`;
 }
 
+export function minutesBetweenTimes(startTime, endTime) {
+  const start = timeToMinutes(startTime);
+  let end = timeToMinutes(endTime);
+  if (end <= start) {
+    end += 24 * 60;
+  }
+  return end - start;
+}
+
 export function normalizeAvailabilityTimes(payload) {
   if (!Array.isArray(payload)) {
     return [];
@@ -136,6 +145,19 @@ export function formatSlotRange(dateIso, time, durationMinutes) {
   const start = normalizeTime(time);
   const end = addMinutesToEasyDateTime(dateIso, start, durationMinutes).slice(11, 16);
   return `${start}-${end}`;
+}
+
+export function formatSlotRangeWithDayHint(dateIso, time, durationMinutes) {
+  const start = normalizeTime(time);
+  const endDateTime = addMinutesToEasyDateTime(dateIso, start, durationMinutes);
+  const endDate = endDateTime.slice(0, 10);
+  const endTime = endDateTime.slice(11, 16);
+  return endDate === dateIso ? `${start}-${endTime}` : `${start}-次日${endTime}`;
+}
+
+function timeToMinutes(value) {
+  const [hour, minute] = normalizeTime(value).split(":").map(Number);
+  return hour * 60 + minute;
 }
 
 function parseDateIsoAsUtc(dateIso) {

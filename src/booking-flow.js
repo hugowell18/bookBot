@@ -1,4 +1,4 @@
-import {
+﻿import {
   addDays,
   addMinutesToEasyDateTime,
   bufferedRangesOverlap,
@@ -7,8 +7,9 @@ import {
   expandCompactDate,
   expandCompactTime,
   formatDateForButton,
-  formatSlotRange,
+  formatSlotRangeWithDayHint,
   getTodayInTimezone,
+  minutesBetweenTimes,
   toEasyDateTime,
 } from "./datetime.js";
 import { filterProvidersForService } from "./easyappointments-client.js";
@@ -540,7 +541,8 @@ export class BookingFlow {
     const returnCallbackData = providerScoped
       ? `menu:provider:${provider.id}`
       : "menu:services";
-    const times = await this.easyAppointments.getAvailabilities({
+    const times = await this.getCandidateTimes({
+      service,
       serviceId,
       providerId,
       date,
@@ -567,7 +569,7 @@ export class BookingFlow {
     const shownTimes = filteredTimes.slice(0, this.config.maxSlotsPerDay);
     const rows = chunk(
       shownTimes.map((time) => ({
-        text: formatSlotRange(date, time, service.duration),
+        text: this.formatSlotRange(date, time, service),
         callback_data: providerScoped
           ? `pslot:${provider.id}:${service.id}:${compactDay}:${compactTime(time)}`
           : `slot:${service.id}:${provider.id}:${compactDay}:${compactTime(time)}`,
@@ -638,7 +640,7 @@ export class BookingFlow {
         `服务：${escapeHtml(service.name)}`,
         `服务者：${escapeHtml(provider.name)}`,
         `日期：${formatDateForButton(date)}`,
-        `时间：${formatSlotRange(date, time, service.duration)}`,
+        `时间：${this.formatSlotRange(date, time, service)}`,
         bufferAfterMinutes ? `预约后预留：${bufferAfterMinutes} 分钟` : "",
       ]
         .filter(Boolean)
@@ -703,7 +705,8 @@ export class BookingFlow {
     const service = await this.loadService(serviceId);
     const provider = await this.loadProvider(providerId);
 
-    const freshTimes = await this.easyAppointments.getAvailabilities({
+    const freshTimes = await this.getCandidateTimes({
+      service,
       serviceId,
       providerId,
       date,
@@ -780,7 +783,7 @@ export class BookingFlow {
       `服务：${escapeHtml(service.name)}`,
       `服务者：${escapeHtml(provider.name)}`,
       `日期：${formatDateForButton(date)}`,
-      `时间：${formatSlotRange(date, time, service.duration)}`,
+      `时间：${this.formatSlotRange(date, time, service)}`,
       bufferAfterMinutes ? `已预留缓冲：${bufferAfterMinutes} 分钟` : "",
     ]
       .filter(Boolean)
@@ -818,7 +821,7 @@ export class BookingFlow {
       `服务：${escapeHtml(service.name)}`,
       `服务者：${escapeHtml(provider.name)}`,
       `日期：${formatDateForButton(date)}`,
-      `时间：${formatSlotRange(date, time, service.duration)}`,
+      `时间：${this.formatSlotRange(date, time, service)}`,
       this.bufferAfterForService(service.id)
         ? `缓冲：${this.bufferAfterForService(service.id)} 分钟`
         : "",
@@ -866,6 +869,19 @@ export class BookingFlow {
     return services;
   }
 
+  async getCandidateTimes({ service, serviceId, providerId, date }) {
+    const fixedSlot = this.fixedSlotForService(service.id);
+    if (fixedSlot) {
+      return [fixedSlot.startTime];
+    }
+
+    return this.easyAppointments.getAvailabilities({
+      serviceId,
+      providerId,
+      date,
+    });
+  }
+
   isAdminUser(from) {
     return this.config.adminUserIds.has(String(from.id));
   }
@@ -907,14 +923,16 @@ export class BookingFlow {
 
   async filterTimesByBuffers({ times, service, providerId, date }) {
     const candidateBufferAfterMinutes = this.bufferAfterForService(service.id);
-    if (!candidateBufferAfterMinutes && !this.config.serviceBufferAfterMinutes.size) {
+    const needsManualConflictCheck =
+      candidateBufferAfterMinutes ||
+      this.config.serviceBufferAfterMinutes.size ||
+      this.config.fixedServiceSlots.size;
+
+    if (!needsManualConflictCheck) {
       return times;
     }
 
-    const appointments = await this.easyAppointments.getAppointmentsForProviderDate({
-      providerId,
-      date,
-    });
+    const appointments = await this.getNearbyAppointmentsForProviderDate({ providerId, date });
     if (!appointments.length) {
       return times;
     }
@@ -943,6 +961,36 @@ export class BookingFlow {
     );
   }
 
+  fixedSlotForService(serviceId) {
+    return this.config.fixedServiceSlots.get(String(serviceId)) || null;
+  }
+
+  async getNearbyAppointmentsForProviderDate({ providerId, date }) {
+    const dates = [addDays(date, -1), date, addDays(date, 1)];
+    const appointments = [];
+    const seen = new Set();
+
+    for (const dateToCheck of dates) {
+      const dayAppointments = await this.easyAppointments.getAppointmentsForProviderDate({
+        providerId,
+        date: dateToCheck,
+      });
+      for (const appointment of dayAppointments) {
+        const key = String(appointment.id || `${appointment.start}-${appointment.end}`);
+        if (!seen.has(key)) {
+          seen.add(key);
+          appointments.push(appointment);
+        }
+      }
+    }
+
+    return appointments;
+  }
+
+  formatSlotRange(date, time, service) {
+    return formatSlotRangeWithDayHint(date, time, service.duration);
+  }
+
   async loadService(serviceId) {
     const services = await this.easyAppointments.getServices();
     const service = services.find((item) => String(item.id) === String(serviceId));
@@ -952,6 +1000,11 @@ export class BookingFlow {
 
     if (!service.duration) {
       service.duration = this.config.defaultServiceDurationMinutes;
+    }
+
+    const fixedSlot = this.fixedSlotForService(service.id);
+    if (fixedSlot) {
+      service.duration = minutesBetweenTimes(fixedSlot.startTime, fixedSlot.endTime);
     }
 
     return service;

@@ -86,6 +86,40 @@ npm run check:ea
 
 这个缓冲由 bot 在展示时间前二次过滤，并在预约成功后通过 Easy!Appointments 的 `unavailabilities` API 写入后台。
 
+## 固定跨天服务
+
+如果某个服务是固定跨天档期，例如 `23:00-次日08:00`，不要把它塞进普通 `13:00-24:00` 工作时间里。先在 Easy!Appointments 后台创建这个服务，并绑定到对应 provider，然后在 `.env` 配：
+
+```text
+FIXED_SERVICE_SLOTS=服务ID:2300-0800
+```
+
+例如服务 ID 是 `3`：
+
+```text
+FIXED_SERVICE_SLOTS=3:2300-0800
+```
+
+bot 会对这个服务每天只展示一个时间：
+
+```text
+23:00-次日08:00
+```
+
+它会绕过 Easy!Appointments 的普通可用时间格子，并在确认预约前检查同一 provider 前一天、当天、后一天的预约冲突。
+
+如果这个夜间服务只应该由某个 provider 提供，在 Easy!Appointments 后台把服务绑定给那个 provider；必要时也可以用：
+
+```text
+SERVICE_PROVIDER_MAP=服务ID:providerID
+```
+
+例如：
+
+```text
+SERVICE_PROVIDER_MAP=3:2
+```
+
 Easy!Appointments 的 REST API 支持 Basic Auth，也支持设置 API key 后用 Bearer Token；可用时间接口是：
 
 ```text

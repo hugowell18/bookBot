@@ -71,6 +71,7 @@ export function loadConfig() {
     serviceBufferAfterMinutes: parseServiceMinutesMap(
       process.env.SERVICE_BUFFER_AFTER_MINUTES,
     ),
+    fixedServiceSlots: parseFixedServiceSlots(process.env.FIXED_SERVICE_SLOTS),
     serviceProviderMap: parseServiceProviderMap(process.env.SERVICE_PROVIDER_MAP),
     port: parsePositiveInt(process.env.PORT, 3000),
     webhookUrl: process.env.WEBHOOK_URL || "",
@@ -135,4 +136,34 @@ function parseProviderTelegramMap(value) {
     }
   }
   return map;
+}
+
+function parseFixedServiceSlots(value) {
+  const map = new Map();
+  for (const item of parseCsv(value)) {
+    const [serviceId, range] = item.split(":").map((part) => part.trim());
+    const [startValue, endValue] = String(range || "").split("-").map((part) => part.trim());
+    if (serviceId && startValue && endValue) {
+      map.set(String(serviceId), {
+        startTime: normalizeCompactTime(startValue),
+        endTime: normalizeCompactTime(endValue),
+      });
+    }
+  }
+  return map;
+}
+
+function normalizeCompactTime(value) {
+  const match = String(value).match(/^(\d{1,2}):?(\d{2})$/);
+  if (!match) {
+    throw new Error(`Invalid fixed service slot time: ${value}`);
+  }
+
+  const hour = Number(match[1]);
+  const minute = Number(match[2]);
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    throw new Error(`Invalid fixed service slot time: ${value}`);
+  }
+
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
