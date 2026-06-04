@@ -1,0 +1,96 @@
+import fs from "node:fs";
+import path from "node:path";
+
+export function loadDotEnv(filePath = path.resolve(process.cwd(), ".env")) {
+  if (!fs.existsSync(filePath)) {
+    return;
+  }
+
+  const content = fs.readFileSync(filePath, "utf8");
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+
+    const equalsAt = line.indexOf("=");
+    if (equalsAt === -1) {
+      continue;
+    }
+
+    const key = line.slice(0, equalsAt).trim();
+    let value = line.slice(equalsAt + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+
+    if (!process.env[key]) {
+      process.env[key] = value;
+    }
+  }
+}
+
+export function loadConfig() {
+  loadDotEnv();
+
+  const required = ["TELEGRAM_BOT_TOKEN", "EA_BASE_URL"];
+  for (const key of required) {
+    if (!process.env[key]) {
+      throw new Error(`Missing required environment variable: ${key}`);
+    }
+  }
+
+  return {
+    botMode: process.env.BOT_MODE || "polling",
+    telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
+    easyAppointments: {
+      baseUrl: trimTrailingSlash(process.env.EA_BASE_URL),
+      username: process.env.EA_USERNAME || "",
+      password: process.env.EA_PASSWORD || "",
+      bearerToken: process.env.EA_BEARER_TOKEN || "",
+    },
+    adminChatIds: parseCsv(process.env.ADMIN_CHAT_IDS),
+    timezone: process.env.TIMEZONE || "Asia/Shanghai",
+    bookingDaysAhead: parsePositiveInt(process.env.BOOKING_DAYS_AHEAD, 7),
+    maxSlotsPerDay: parsePositiveInt(process.env.MAX_SLOTS_PER_DAY, 12),
+    defaultServiceDurationMinutes: parsePositiveInt(
+      process.env.DEFAULT_SERVICE_DURATION_MINUTES,
+      40,
+    ),
+    customerEmailDomain: process.env.CUSTOMER_EMAIL_DOMAIN || "telegram.local",
+    serviceProviderMap: parseServiceProviderMap(process.env.SERVICE_PROVIDER_MAP),
+    port: parsePositiveInt(process.env.PORT, 3000),
+    webhookUrl: process.env.WEBHOOK_URL || "",
+    webhookSecret: process.env.WEBHOOK_SECRET || "",
+  };
+}
+
+function trimTrailingSlash(value) {
+  return String(value || "").replace(/\/+$/, "");
+}
+
+function parseCsv(value) {
+  return String(value || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function parsePositiveInt(value, fallback) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function parseServiceProviderMap(value) {
+  const map = new Map();
+  for (const item of parseCsv(value)) {
+    const [serviceId, providerId] = item.split(":").map((part) => part.trim());
+    if (serviceId && providerId) {
+      map.set(String(serviceId), String(providerId));
+    }
+  }
+  return map;
+}

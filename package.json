@@ -1,0 +1,22 @@
+{
+  "name": "telegram-bookbot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted Telegram booking bot adapter for Easy!Appointments.",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "check:ea": "node scripts/check-ea.js",
+    "test": "node --test"
+  },
+  "keywords": [
+    "telegram",
+    "booking",
+    "appointments",
+    "easyappointments"
+  ],
+  "license": "MIT"
+}
