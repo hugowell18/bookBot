@@ -53,6 +53,8 @@ export function loadConfig() {
       bearerToken: process.env.EA_BEARER_TOKEN || "",
     },
     adminChatIds: parseCsv(process.env.ADMIN_CHAT_IDS),
+    adminUserIds: new Set(parseCsv(process.env.ADMIN_USER_IDS).map(String)),
+    providerTelegramMap: parseProviderTelegramMap(process.env.PROVIDER_TELEGRAM_MAP),
     timezone: process.env.TIMEZONE || "Asia/Shanghai",
     bookingDaysAhead: parsePositiveInt(process.env.BOOKING_DAYS_AHEAD, 7),
     maxSlotsPerDay: parsePositiveInt(process.env.MAX_SLOTS_PER_DAY, 12),
@@ -114,6 +116,17 @@ function parseServiceMinutesMap(value) {
     const minutes = Number.parseInt(minutesValue, 10);
     if (serviceId && Number.isFinite(minutes) && minutes >= 0) {
       map.set(String(serviceId), minutes);
+    }
+  }
+  return map;
+}
+
+function parseProviderTelegramMap(value) {
+  const map = new Map();
+  for (const item of parseCsv(value)) {
+    const [providerId, telegramUserId] = item.split(":").map((part) => part.trim());
+    if (providerId && telegramUserId) {
+      map.set(String(providerId), String(telegramUserId));
     }
   }
   return map;
