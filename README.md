@@ -39,6 +39,20 @@ docker compose up -d
 http://localhost:8080
 ```
 
+如果要换端口，例如 `6666`，编辑 `.env`：
+
+```text
+EA_HTTP_PORT=6666
+EA_PUBLIC_BASE_URL=http://你的VPS公网IP:6666
+EA_BASE_URL=http://localhost:6666/index.php
+```
+
+然后重启：
+
+```powershell
+docker compose up -d
+```
+
 完成 Easy!Appointments 初始化后，在后台创建：
 
 - Services：例如 `A小姐咨询服务`、`B小姐上门服务`
